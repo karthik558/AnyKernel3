@@ -4,6 +4,26 @@
 
 **Redmi Note 10 Pro family** · `sweet` and `sweetin` · Android 16–17
 
+The installer expects a boot
+image containing the kernel, ramdisk and DTB, plus a separate DTBO partition.
+It preserves the installed ramdisk and detects the boot slot automatically.
+
+The build script adds three files at the ZIP root from the same kernel build.
+
+| Package file | Contents |
+| --- | --- |
+| `Image.gz` | Compressed ARM64 kernel |
+| `dtb` | Single device tree from the Sweet build |
+| `dtbo.img` | Android device tree overlay image |
+
+A source checkout alone is incomplete. The installer checks the device,
+Android release, payloads and DTBO capacity before writing boot. Boot and DTBO
+are written separately. If the second write fails, boot may already have changed.
+
+Run `busybox ash .github/test-installer.sh` from the repository root to check
+compatibility handling, tree image headers, padding and write failures using
+temporary files. The upstream AnyKernel3 reference follows.
+
 ----------------------------------------------------------------------------------
 AnyKernel3 - Flashable Zip Template for Kernel Releases with Ramdisk Modifications
 ----------------------------------------------------------------------------------
