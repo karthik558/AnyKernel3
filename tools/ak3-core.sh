@@ -452,11 +452,8 @@ flash_boot() {
   fi;
   mv -f boot-new-signed.img boot-new.img 2>/dev/null;
 
-  if [ ! -f boot-new.img ]; then
-    abort "No repacked image found to flash. Aborting...";
-  elif [ "$(wc -c < boot-new.img)" -gt "$(wc -c < boot.img)" ]; then
-    abort "New image larger than target partition. Aborting...";
-  fi;
+  check_image_size boot-new.img boot.img;
+  ui_print "Writing ${block##*/}";
   blockdev --setrw $block 2>/dev/null;
   if [ -f "$bin/flash_erase" -a -f "$bin/nandwrite" ]; then
     $bin/flash_erase $block 0 0;
@@ -465,11 +462,26 @@ flash_boot() {
     dd if=/dev/zero of=$block $customdd 2>/dev/null;
     dd if=boot-new.img of=$block $customdd;
   else
-    cat boot-new.img /dev/zero > $block 2>/dev/null || true;
+    write_image boot-new.img "$block" "$bootimg";
   fi;
   if [ $? != 0 ]; then
     abort "Flashing image failed. Aborting...";
   fi;
+}
+
+# Bound zero padding to the partition so write errors remain visible.
+check_image_size() {
+  local bytes capacity;
+  bytes=$(wc -c < "$1") && capacity=$(wc -c < "$2") &&
+    [ "$bytes" -gt 0 ] && [ "$bytes" -le "$capacity" ] ||
+    abort "Missing, empty or oversized $1.";
+}
+
+write_image() {
+  local bytes capacity;
+  bytes=$(wc -c < "$1") && capacity=$(wc -c < "$3") || return 1;
+  [ "$bytes" -gt 0 ] && [ "$bytes" -le "$capacity" ] || return 1;
+  { cat "$1" && head -c "$((capacity - bytes))" /dev/zero; } > "$2";
 }
 
 # flash_generic <name>
@@ -563,7 +575,7 @@ flash_generic() {
       dd if=/dev/zero of=$imgblock 2>/dev/null;
       dd if=$img of=$imgblock;
     else
-      cat $img /dev/zero > $imgblock 2>/dev/null || true;
+      write_image "$img" "$imgblock" "$imgblock";
     fi;
     if [ $? != 0 ]; then
       abort "Flashing $1 failed. Aborting...";
