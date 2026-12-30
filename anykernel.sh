@@ -17,85 +17,47 @@ supported.patchlevels=
 supported.vendorpatchlevels=
 '; } # end properties
 
-### AnyKernel install
-## boot files attributes
-boot_attributes() {
-set_perm_recursive 0 0 755 644 $ramdisk/*;
-set_perm_recursive 0 0 750 750 $ramdisk/init* $ramdisk/sbin;
-} # end attributes
-
-# boot shell variables
-block=auto;
-is_slot_device=0;
+# Sweet packages contain a kernel and separate DTB and DTBO images.
+# Keep the installed ramdisk intact and target boot explicitly.
+block=boot;
+is_slot_device=auto;
 ramdisk_compression=auto;
 patch_vbmeta_flag=auto;
+no_block_display=1;
 
-# import functions/variables and setup patching - see for reference (DO NOT REMOVE)
 . tools/ak3-core.sh;
 
-# boot install
-dump_boot;
+# Both image headers store the total byte count in big-endian order.
+check_tree_image() {
+  local header size;
+  header=$(hexdump -n 8 -v -e '1/1 "%02x"' "$1");
+  size=$(wc -c < "$1");
+  [ "$size" -ge 32 ] && [ "$header" = "$2$(printf '%08x' "$size")" ] ||
+    abort "Invalid or incomplete $1.";
+}
 
-write_boot;
-## end boot install
+ui_print "[2/4] Package validation";
+for file in Image.gz dtb dtbo.img; do
+  [ -s "$file" ] || abort "Missing or empty $file.";
+done;
+for file in zImage zImage-dtb Image Image-dtb dtbo dtbo_flashed; do
+  [ ! -e "$file" ] || abort "Conflicting package file: $file";
+done;
+gzip -t Image.gz || abort "Damaged kernel image.";
+check_tree_image dtb d00dfeed;
+check_tree_image dtbo.img d7b7ab1e;
 
+dtbo_block=$(find_image_block dtbo) || abort "DTBO partition not found.";
+check_image_size dtbo.img "$dtbo_block";
+ui_print "Kernel   Image.gz" "Boot     ${block##*/}" "Overlay  ${dtbo_block##*/}";
 
-## init_boot files attributes
-#init_boot_attributes() {
-#set_perm_recursive 0 0 755 644 $ramdisk/*;
-#set_perm_recursive 0 0 750 750 $ramdisk/init* $ramdisk/sbin;
-#} # end attributes
+ui_print " " "[3/4] Boot image";
+split_boot;
+[ -s "$split_img/kernel" ] && [ -s "$split_img/dtb" ] && [ -s "$split_img/ramdisk.cpio" ] ||
+  abort "Missing kernel, ramdisk or boot DTB.";
+flash_boot;
 
-# init_boot shell variables
-#block=init_boot;
-#is_slot_device=1;
-#ramdisk_compression=auto;
-#patch_vbmeta_flag=auto;
-
-# reset for init_boot patching
-#reset_ak;
-
-# init_boot install
-#dump_boot; # unpack ramdisk since it is the new first stage init ramdisk where overlay.d must go
-
-#write_boot;
-## end init_boot install
-
-
-## vendor_kernel_boot shell variables
-#block=vendor_kernel_boot;
-#is_slot_device=1;
-#ramdisk_compression=auto;
-#patch_vbmeta_flag=auto;
-
-# reset for vendor_kernel_boot patching
-#reset_ak;
-
-# vendor_kernel_boot install
-#split_boot; # skip unpack/repack ramdisk, e.g. for dtb on devices with hdr v4 and vendor_kernel_boot
-
-#flash_boot;
-## end vendor_kernel_boot install
-
-
-## vendor_boot files attributes
-#vendor_boot_attributes() {
-#set_perm_recursive 0 0 755 644 $ramdisk/*;
-#set_perm_recursive 0 0 750 750 $ramdisk/init* $ramdisk/sbin;
-#} # end attributes
-
-# vendor_boot shell variables
-#block=vendor_boot;
-#is_slot_device=1;
-#ramdisk_compression=auto;
-#patch_vbmeta_flag=auto;
-
-# reset for vendor_boot patching
-#reset_ak;
-
-# vendor_boot install
-#dump_boot; # use split_boot to skip ramdisk unpack, e.g. for dtb on devices with hdr v4 but no vendor_kernel_boot
-
-#write_boot; # use flash_boot to skip ramdisk repack, e.g. for dtb on devices with hdr v4 but no vendor_kernel_boot
-## end vendor_boot install
-
+ui_print " " "[4/4] Device tree overlay";
+ui_print "Writing ${dtbo_block##*/}";
+flash_generic dtbo;
+sync || abort "Could not sync partition writes.";
