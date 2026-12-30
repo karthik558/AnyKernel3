@@ -130,8 +130,9 @@ split_boot() {
   else
     (set -o pipefail; $bin/magiskboot unpack -h $bootimg 2>&1 | tee infotmp >&2);
     case $? in
-      1) splitfail=1;;
+      0) ;;
       2) touch chromeos;;
+      *) splitfail=1;;
     esac;
   fi;
 
@@ -314,11 +315,18 @@ flash_boot() {
     [ "$dt" ] && dt="--dt $dt";
     $bin/mkbootimg --kernel $kernel --ramdisk $ramdisk --cmdline "$cmdline" --base $base --pagesize $pagesize --kernel_offset $kernel_offset --ramdisk_offset $ramdisk_offset --tags_offset "$tags_offset" $dt --output $home/boot-new.img;
   else
-    [ "$kernel" ] && cp -f $kernel kernel;
-    [ "$ramdisk" ] && cp -f $ramdisk ramdisk.cpio;
+    if [ "$kernel" ] && [ "$kernel" != "$split_img/kernel" ]; then
+      cp -f "$kernel" kernel || abort "Cannot stage kernel.";
+    fi;
+    if [ "$ramdisk" ] && [ "$ramdisk" != "$split_img/ramdisk.cpio" ]; then
+      cp -f "$ramdisk" ramdisk.cpio || abort "Cannot stage ramdisk.";
+    fi;
     [ "$dt" -a -f extra ] && cp -f $dt extra;
     for i in dtb recovery_dtbo; do
-      [ "$(eval echo \$$i)" -a -f $i ] && cp -f $(eval echo \$$i) $i;
+      eval fdt=\$$i;
+      if [ "$fdt" ] && [ -f "$i" ] && [ "$fdt" != "$split_img/$i" ]; then
+        cp -f "$fdt" "$i" || abort "Cannot stage $i.";
+      fi;
     done;
     case $kernel in
       *Image*)
