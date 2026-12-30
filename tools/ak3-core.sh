@@ -16,8 +16,7 @@ split_img=$home/split_img;
 # ui_print "<text>" [...]
 ui_print() {
   until [ ! "$1" ]; do
-    echo "ui_print $1
-      ui_print" >> /proc/self/fd/$OUTFD;
+    printf 'ui_print %s\nui_print\n' "$1" >> /proc/self/fd/$OUTFD;
     shift;
   done;
 }

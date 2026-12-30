@@ -1,10 +1,10 @@
-### AnyKernel3 Ramdisk Mod Script
+### RyZeN Kernel for sweet and sweetin
 ## osm0sis @ xda-developers
 
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Meraki Kernel by Niranjan
+kernel.string=RyZeN by KARTHIK LAL
 do.devicecheck=1
 do.modules=0
 do.systemless=1
@@ -16,7 +16,6 @@ supported.versions=16 - 17
 supported.patchlevels=
 supported.vendorpatchlevels=
 '; } # end properties
-
 
 ### AnyKernel install
 ## boot files attributes
