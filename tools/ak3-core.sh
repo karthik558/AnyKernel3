@@ -246,7 +246,7 @@ repack_ramdisk() {
 
 # flash_boot (build, sign and write image only)
 flash_boot() {
-  local varlist i kernel ramdisk fdt cmdline comp part0 part1 nocompflag signfail pk8 cert avbtype;
+  local varlist i kernel ramdisk setting fdt cmdline comp part0 part1 nocompflag signfail pk8 cert avbtype;
 
   cd $split_img;
   if [ -f "$bin/mkimage" ]; then
@@ -333,9 +333,16 @@ flash_boot() {
         if [ ! "$magisk_patched" -a ! "$no_magisk_check" ]; then
           $bin/magiskboot cpio ramdisk.cpio test;
           magisk_patched=$?;
+          case $magisk_patched in
+            0|1|4|5) ;;
+            *) abort "Unsupported or unreadable ramdisk.";;
+          esac;
         fi;
         if [ $((magisk_patched & 3)) -eq 1 ]; then
-          ui_print " " "Magisk detected! Patching kernel so reflashing Magisk is not necessary...";
+          # A malformed CPIO can return the same status as a patched ramdisk.
+          [ -s .magisk ] || $bin/magiskboot cpio ramdisk.cpio "extract .backup/.magisk .magisk";
+          [ -s .magisk ] || abort "Cannot verify Magisk ramdisk.";
+          ui_print "Preserving Magisk changes";
           comp=$($bin/magiskboot decompress kernel 2>&1 | grep -vE 'raw|zimage' | sed -n 's;.*\[\(.*\)\];\1;p');
           ($bin/magiskboot split $kernel || $bin/magiskboot decompress $kernel kernel) 2>/dev/null;
           if [ $? != 0 -a "$comp" ] && $comp --help 2>/dev/null; then
@@ -355,8 +362,12 @@ flash_boot() {
             fi;
             mv -f kernel.$comp kernel;
           fi;
-          [ ! -f .magisk ] && $bin/magiskboot cpio ramdisk.cpio "extract .backup/.magisk .magisk";
-          export $(cat .magisk);
+          while IFS= read -r setting || [ "$setting" ]; do
+            case "$setting" in
+              KEEPVERITY=*|KEEPFORCEENCRYPT=*|RECOVERYMODE=*|PREINITDEVICE=*|SHA1=*|RANDOMSEED=*|PATCHVBMETAFLAG=*)
+                export "$setting";;
+            esac;
+          done < .magisk;
           for fdt in dtb extra kernel_dtb recovery_dtbo; do
             [ -f $fdt ] && $bin/magiskboot dtb $fdt patch; # remove dtb verity/avb
           done;
