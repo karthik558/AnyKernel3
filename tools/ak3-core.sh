@@ -484,6 +484,19 @@ write_image() {
   { cat "$1" && head -c "$((capacity - bytes))" /dev/zero; } > "$2";
 }
 
+find_image_block() {
+  local path file;
+  for file in "$1$slot" "$1"; do
+    for path in /dev/block/mapper /dev/block/by-name /dev/block/bootdevice/by-name; do
+      if [ -e "$path/$file" ]; then
+        echo "$path/$file";
+        return 0;
+      fi;
+    done;
+  done;
+  return 1;
+}
+
 # flash_generic <name>
 flash_generic() {
   local avb avbblock avbpath file flags img imgblock imgsz isro isunmounted path;
@@ -497,17 +510,8 @@ flash_generic() {
   done;
 
   if [ "$img" -a ! -f ${1}_flashed ]; then
-    for path in /dev/block/mapper /dev/block/by-name /dev/block/bootdevice/by-name; do
-      for file in $1 $1$slot; do
-        if [ -e $path/$file ]; then
-          imgblock=$path/$file;
-          break 2;
-        fi;
-      done;
-    done;
-    if [ ! "$imgblock" ]; then
-      abort "$1 partition could not be found. Aborting...";
-    fi;
+    imgblock=$(find_image_block "$1") || abort "$1 partition not found.";
+    path=${imgblock%/*};
     if [ ! "$no_block_display" ]; then
       ui_print " " "$imgblock";
     fi;
