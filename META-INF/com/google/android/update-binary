@@ -11,7 +11,7 @@ $BOOTMODE || ps -A 2>/dev/null | grep zygote | grep -v grep >/dev/null && BOOTMO
 
 DIR=/sdcard;
 $BOOTMODE || DIR=$(dirname "$ZIPFILE");
-[ $DIR == "/sideload" ] && DIR=/tmp;
+[ "$DIR" == "/sideload" ] && DIR=/tmp;
 
 [ -d /postinstall/tmp ] && POSTINSTALL=/postinstall;
 [ "$AKHOME" ] || export AKHOME=$POSTINSTALL/tmp/anykernel;
@@ -323,11 +323,13 @@ do_versioncheck() {
   local android_ver hi_ver lo_ver parsed_ver supported supported_ver;
   supported_ver=$(file_getprop anykernel.sh supported.versions | tr -d '[:space:]');
   android_ver=$(file_getprop /system/build.prop ro.build.version.release);
-  parsed_ver=$(int2ver $android_ver);
+  echo "$android_ver" | grep -Eq '^[0-9]+([.][0-9]+){0,2}$' ||
+    abort "Cannot read a valid Android release.";
+  parsed_ver=$(int2ver "$android_ver");
   if echo $supported_ver | grep -q '-'; then
     lo_ver=$(int2ver "$(echo $supported_ver | cut -d- -f1)");
     hi_ver=$(int2ver "$(echo $supported_ver | cut -d- -f2)");
-    if echo -e "$hi_ver\n$lo_ver\n$parsed_ver" | sort -g | grep -n "$parsed_ver" | grep -q '^2:'; then
+    if echo -e "$hi_ver\n$lo_ver\n$parsed_ver" | sort -t. -k1,1n -k2,2n -k3,3n | grep -nFx "$parsed_ver" | grep -q '^2:'; then
       supported=1;
     fi;
   else
