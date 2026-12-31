@@ -8,13 +8,28 @@ The installer expects a boot
 image containing the kernel, ramdisk and DTB, plus a separate DTBO partition.
 It preserves the installed ramdisk and detects the boot slot automatically.
 
-The build script adds three files at the ZIP root from the same kernel build.
+The Sweet build script packages the following files from one build.
 
 | Package file | Contents |
 | --- | --- |
-| `Image.gz` | Compressed ARM64 kernel |
+| `kernel.xz` | ARM64-filtered XZ stream containing the raw kernel |
+| `kernel.sha256` | Expected SHA-256 of the generated gzip file |
 | `dtb` | Single device tree from the Sweet build |
 | `dtbo.img` | Android device tree overlay image |
+
+Flash the ZIP directly in recovery. The static ARM64 helper in
+`tools/xz2gz` streams the kernel to gzip with a 40 MiB decoder memory
+limit. Recovery needs room for the extracted package and restored kernel
+in addition to its normal boot image workspace. The installer checks the
+gzip checksum and integrity before opening the boot partition. The boot
+image still uses gzip. A legacy package containing only `Image.gz` as
+the kernel payload is also accepted.
+
+On the ARM64 build host, use XZ Utils with the ARM64 filter. To package
+with the previous gzip format, launch the build script with
+`RYZEN_PAYLOAD=gzip ./build.sh`.
+To rebuild the helper, run `./rebuild.sh` from `.github/xz2gz` with
+musl-gcc on ARM64 Linux. The helper is built separately from the kernel.
 
 A source checkout alone is incomplete. The installer checks the device,
 Android release, payloads and DTBO capacity before writing boot. Boot and DTBO

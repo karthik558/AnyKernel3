@@ -36,7 +36,24 @@ check_tree_image() {
     abort "Invalid or incomplete $1.";
 }
 
+# Restore the normal boot payload before opening any partitions. The
+# bundled converter handles the ARM64 filter missing in older recoveries.
+restore_kernel() {
+  if [ -e kernel.xz ] || [ -e kernel.sha256 ]; then
+    [ -s kernel.xz ] && [ -s kernel.sha256 ] && [ -x tools/xz2gz ] ||
+      abort "Incomplete XZ kernel package.";
+    [ ! -e Image.gz ] && [ ! -e Image.gz.part ] ||
+      abort "Conflicting kernel payloads.";
+    ui_print "Restoring and verifying kernel...";
+    tools/xz2gz < kernel.xz > Image.gz.part &&
+      tools/busybox sha256sum -c kernel.sha256 &&
+      mv Image.gz.part Image.gz || abort "Kernel conversion or checksum failed.";
+    rm -f kernel.xz || abort "Cannot release temporary kernel storage.";
+  fi;
+}
+
 ui_print "[2/4] Package validation";
+restore_kernel;
 for file in Image.gz dtb dtbo.img; do
   [ -s "$file" ] || abort "Missing or empty $file.";
 done;
