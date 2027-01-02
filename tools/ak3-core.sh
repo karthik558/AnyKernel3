@@ -504,11 +504,18 @@ check_image_size() {
     abort "Missing, empty or oversized $1.";
 }
 
+padded_image() {
+  cat "$1" && head -c "$2" /dev/zero;
+}
+
 write_image() {
-  local bytes capacity;
+  local bytes capacity padding;
   bytes=$(wc -c < "$1") && capacity=$(wc -c < "$3") || return 1;
   [ "$bytes" -gt 0 ] && [ "$bytes" -le "$capacity" ] || return 1;
-  { cat "$1" && head -c "$((capacity - bytes))" /dev/zero; } > "$2";
+  padding=$((capacity - bytes));
+  padded_image "$1" "$padding" > "$2" || return 1;
+  fsync "$2" || return 1;
+  (set -o pipefail; padded_image "$1" "$padding" | cmp -s - "$2");
 }
 
 find_image_block() {

@@ -44,6 +44,14 @@ reject check_tree_image overlay d00dfeed
 echo x >>overlay
 reject check_tree_image overlay d7b7ab1e
 
+# The recovery BusyBox supplies fsync. Simulate storage faults here.
+fsync() {
+  case "$fault" in
+    flush) return 1;;
+    data) printf x | dd of="$1" conv=notrunc 2>/dev/null;;
+    padding) printf x | dd of="$1" seek=6 bs=1 conv=notrunc 2>/dev/null;;
+  esac
+}
 printf 'abc' >image
 printf 'old data' >partition
 write_image image partition partition
@@ -51,6 +59,10 @@ write_image image partition partition
 cmp expected partition
 reject write_image overlay partition partition
 cmp expected partition
+for fault in flush data padding; do
+  reject write_image image partition partition
+done
+unset fault
 reject write_image image /dev/full partition 2>/dev/null
 : >image
 reject check_image_size image partition
