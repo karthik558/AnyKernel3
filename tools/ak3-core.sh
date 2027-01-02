@@ -244,6 +244,35 @@ repack_ramdisk() {
   fi;
 }
 
+# Set the caller's local compression type before patching the raw kernel.
+unpack_kernel() {
+  if [ "$1" = "$home/Image.gz" ]; then
+    # Sweet supplies its DTB separately.
+    comp=gzip;
+    gzip -dc "$1" > kernel || abort "Cannot unpack kernel.";
+  else
+    comp=$($bin/magiskboot decompress kernel 2>&1 | grep -vE 'raw|zimage' | sed -n 's;.*\[\(.*\)\];\1;p');
+    "$bin/magiskboot" split "$1" || "$bin/magiskboot" decompress "$1" kernel ||
+      { [ "$comp" ] && "$comp" -dc "$1" > kernel; } || abort "Cannot unpack kernel.";
+  fi;
+  [ -s kernel ] || abort "Empty unpacked kernel.";
+}
+
+# Keep the raw kernel until the compressed copy has passed verification.
+repack_kernel() {
+  local output="kernel.$1";
+  if ! "$bin/magiskboot" "compress=$1" kernel "$output"; then
+    echo "Retrying kernel compression with BusyBox $1..." >&2;
+    "$1" -9c kernel > "$output" || abort "Kernel compression failed.";
+  fi;
+  [ -s "$output" ] || abort "Empty compressed kernel.";
+  if [ "$1" = gzip ]; then
+    (set -o pipefail; gzip -dc "$output" | cmp -s - kernel) ||
+      abort "Compressed kernel verification failed.";
+  fi;
+  mv -f "$output" kernel || abort "Cannot stage compressed kernel.";
+}
+
 # flash_boot (build, sign and write image only)
 flash_boot() {
   local varlist i kernel ramdisk setting fdt cmdline comp part0 part1 nocompflag signfail pk8 cert avbtype;
@@ -343,25 +372,13 @@ flash_boot() {
           [ -s .magisk ] || $bin/magiskboot cpio ramdisk.cpio "extract .backup/.magisk .magisk";
           [ -s .magisk ] || abort "Cannot verify Magisk ramdisk.";
           ui_print "Preserving Magisk changes";
-          comp=$($bin/magiskboot decompress kernel 2>&1 | grep -vE 'raw|zimage' | sed -n 's;.*\[\(.*\)\];\1;p');
-          ($bin/magiskboot split $kernel || $bin/magiskboot decompress $kernel kernel) 2>/dev/null;
-          if [ $? != 0 -a "$comp" ] && $comp --help 2>/dev/null; then
-            echo "Attempting kernel unpack with busybox $comp..." >&2;
-            $comp -dc $kernel > kernel;
-          fi;
+          unpack_kernel "$kernel";
           # legacy SAR kernel string skip_initramfs -> want_initramfs
           $bin/magiskboot hexpatch kernel 736B69705F696E697472616D6673 77616E745F696E697472616D6673;
           if [ "$(file_getprop $home/anykernel.sh do.modules)" == 1 ] && [ "$(file_getprop $home/anykernel.sh do.systemless)" == 1 ]; then
             strings kernel 2>/dev/null | grep -E -m1 'Linux version.*#' > $home/vertmp;
           fi;
-          if [ "$comp" ]; then
-            $bin/magiskboot compress=$comp kernel kernel.$comp;
-            if [ $? != 0 ] && $comp --help 2>/dev/null; then
-              echo "Attempting kernel repack with busybox $comp..." >&2;
-              $comp -9c kernel > kernel.$comp;
-            fi;
-            mv -f kernel.$comp kernel;
-          fi;
+          if [ "$comp" ]; then repack_kernel "$comp"; fi;
           while IFS= read -r setting || [ "$setting" ]; do
             case "$setting" in
               KEEPVERITY=*|KEEPFORCEENCRYPT=*|RECOVERYMODE=*|PREINITDEVICE=*|SHA1=*|RANDOMSEED=*|PATCHVBMETAFLAG=*)
@@ -373,12 +390,7 @@ flash_boot() {
           done;
         elif [ -d /data/data/me.weishu.kernelsu ] && [ "$(file_getprop $home/anykernel.sh do.modules)" == 1 ] && [ "$(file_getprop $home/anykernel.sh do.systemless)" == 1 ]; then
           ui_print " " "KernelSU detected! Setting up for kernel helper module...";
-          comp=$($bin/magiskboot decompress kernel 2>&1 | grep -vE 'raw|zimage' | sed -n 's;.*\[\(.*\)\];\1;p');
-          ($bin/magiskboot split $kernel || $bin/magiskboot decompress $kernel kernel) 2>/dev/null;
-          if [ $? != 0 -a "$comp" ] && $comp --help 2>/dev/null; then
-            echo "Attempting kernel unpack with busybox $comp..." >&2;
-            $comp -dc $kernel > kernel;
-          fi;
+          unpack_kernel "$kernel";
           strings kernel > stringstmp 2>/dev/null;
           if grep -q -E '^/data/adb/ksud$' stringstmp; then
             touch $home/kernelsu_patched;
@@ -388,14 +400,7 @@ flash_boot() {
             ui_print " " "Warning: No KernelSU support detected in kernel!";
           fi;
           rm -f stringstmp;
-          if [ "$comp" ]; then
-            $bin/magiskboot compress=$comp kernel kernel.$comp;
-            if [ $? != 0 ] && $comp --help 2>/dev/null; then
-              echo "Attempting kernel repack with busybox $comp..." >&2;
-              $comp -9c kernel > kernel.$comp;
-            fi;
-            mv -f kernel.$comp kernel;
-          fi;
+          if [ "$comp" ]; then repack_kernel "$comp"; fi;
         else
           case $kernel in
             *-dtb) rm -f kernel_dtb;;

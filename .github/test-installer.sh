@@ -54,4 +54,29 @@ cmp expected partition
 reject write_image image /dev/full partition 2>/dev/null
 : >image
 reject check_image_size image partition
+
+# Reproduce a short output left behind by a failed compressor.
+mkdir tools
+cat >tools/magiskboot <<'END'
+#!/bin/sh
+printf partial > "$3"
+exit 1
+END
+chmod +x tools/magiskboot
+printf raw >original
+cp original kernel
+(
+  gzip() { printf partial; return 1; }
+  reject repack_kernel gzip
+)
+cmp original kernel
+(
+  gzip() {
+    if [ "$1" = -9c ]; then echo wrong | command gzip -c; else command gzip "$@"; fi
+  }
+  reject repack_kernel gzip
+)
+cmp original kernel
+repack_kernel gzip
+gzip -dc kernel | cmp - original
 echo "Installer checks passed"
