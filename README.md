@@ -2,12 +2,12 @@
 
 **Kernel by KARTHIK LAL** · AnyKernel3 by osm0sis
 
-**Redmi Note 10 Pro family** · `sweet` and `sweetin` · Android 16+
+**Redmi Note 10 Pro family** · `sweet` and `sweetin` · Android 14+
 
 The installer detects the installed ROM's numeric Android release and
-accepts Android 16 or newer without a per-release edit. It stops if the
+accepts Android 14 or newer without a per-release edit. It stops if the
 release is missing or invalid. Passing this check does not guarantee a
-future ROM will boot with the kernel.
+given ROM will boot with the kernel.
 
 The installer expects a boot image containing the kernel, ramdisk and DTB, plus a separate DTBO partition.
 It preserves the installed ramdisk and detects the boot slot automatically.
@@ -96,7 +96,7 @@ __do.cleanup=0__ will keep the zip from removing its working directory in /tmp/a
 
 __do.cleanuponabort=0__ will keep the zip from removing its working directory in /tmp/anykernel (by default) in case of installation abort.
 
-__supported.versions=__ will match against ro.build.version.release from the current ROM's build.prop. It can be set to a list, range or minimum major release such as `16+`. As a list of one or more entries, e.g. `7.1.2` or `8.1.0, 9` it will look for exact matches, as a range, e.g. `7.1.2 - 9` it will check to make sure the current version falls within those limits. Whitespace optional, and supplied version values should be in the same number format they are in the build.prop value for that Android version.
+__supported.versions=__ will match against ro.build.version.release from the current ROM's build.prop. It can be set to a list, range or minimum major release such as `14+`. As a list of one or more entries, e.g. `7.1.2` or `8.1.0, 9` it will look for exact matches, as a range, e.g. `7.1.2 - 9` it will check to make sure the current version falls within those limits. Whitespace optional, and supplied version values should be in the same number format they are in the build.prop value for that Android version.
 
 __supported.patchlevels=__ and __supported.vendorpatchlevels=__ will match against ro.build.version.security_patch and ro.vendor.build.security_patch, respectively, from the current system/vendor build.prop. They can be set as a closed or open-ended range of dates in the format YYYY-MM, whitespace optional, e.g. `2019-04 - 2019-06`, `2019-04 -` or `- 2019-06` where the last two examples show setting a minimum or maximum.
 

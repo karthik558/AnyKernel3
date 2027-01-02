@@ -35,11 +35,11 @@ for propfile in system_root/system/build.prop system/system/build.prop; do
   do_versioncheck
   rm "$propfile"
 done
-for version in 16 16.0 16.1 17 17.0.0 17.0.1 18 19.2 20.1.2; do
+for version in 14 14.0 14.0.1 15 15.1 16 16.0 16.1 17 17.0.0 17.0.1 18 19.2 20.1.2; do
   echo "ro.build.version.release=$version" >system/build.prop
   do_versioncheck
 done
-for version in 15 15.9 0 '16x0' '18-beta' '18.0.1.2' ''; do
+for version in 13 13.0 13.9.9 0 '16x0' '18-beta' '18.0.1.2' ''; do
   echo "ro.build.version.release=$version" >system/build.prop
   reject do_versioncheck
 done
