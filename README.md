@@ -47,9 +47,13 @@ in recovery and use the original images in the installer working directory
 before rebooting or retrying. These temporary backups do not survive a reboot.
 Power loss or a forced stop can still leave a partial installation.
 
-Run `busybox ash .github/test-installer.sh` from the repository root to check
-compatibility handling, tree image headers, padding and write failures using
-temporary files. The upstream AnyKernel3 reference follows.
+Before releasing installer changes, run `busybox ash .github/test-installer.sh`
+from the repository root. It checks device and Android compatibility, image
+headers, kernel compression, write verification and rollback using temporary
+files. The build excludes the entire `.github` directory from the flashable
+ZIP, including these tests and the converter rebuild sources.
+
+The upstream AnyKernel3 reference follows.
 
 ----------------------------------------------------------------------------------
 AnyKernel3 - Flashable Zip Template for Kernel Releases with Ramdisk Modifications
@@ -174,7 +178,13 @@ You may also use _ui_print "\<text\>"_ to write messages back to the recovery du
 
 ## // Binary Inclusion ##
 
-The AK3 repo includes current ARM builds of `magiskboot`, `magiskpolicy`, `lptools_static`, `httools_static`, `fec`, `snapshotupdater_static` and `busybox` by default to keep the basic package small. Builds for other architectures and optional binaries (see below) are available from the latest Magisk zip, or my latest AIK-mobile and FlashIt packages, respectively, here:
+Sweet uses `magiskboot` to repack boot images and preserve Magisk changes.
+The installer performs no SELinux policy edits and omits `magiskpolicy`.
+The package also includes `busybox`, `xz2gz`, `lptools_static`, `httools_static`,
+`fec` and `snapshotupdater_static`. The bundled `httools_static` calls `fec`
+during hash tree updates.
+
+Builds for other architectures and optional binaries (see below) are available from the latest Magisk zip, or my latest AIK-mobile and FlashIt packages, respectively, here:
 
 https://forum.xda-developers.com/t/tool-android-image-kitchen-unpack-repack-kernel-ramdisk-win-android-linux-mac.2073775/ (Android Image Kitchen thread)  
 https://forum.xda-developers.com/t/tools-zips-scripts-osm0sis-odds-and-ends-multiple-devices-platforms.2239421/ (Odds and Ends thread)
