@@ -24,7 +24,6 @@ is_slot_device=auto;
 ramdisk_compression=auto;
 patch_vbmeta_flag=auto;
 no_block_display=1;
-verify_boot=1;
 
 . tools/ak3-core.sh;
 
@@ -73,9 +72,6 @@ ui_print " " "[3/4] Boot image";
 split_boot;
 [ -s "$split_img/kernel" ] && [ -s "$split_img/dtb" ] && [ -s "$split_img/ramdisk.cpio" ] ||
   abort "Missing kernel, ramdisk or boot DTB.";
-flash_boot;
-
-ui_print " " "[4/4] Device tree overlay";
-ui_print "Writing ${dtbo_block##*/}";
-flash_generic dtbo;
-sync || abort "Could not sync partition writes.";
+repack_boot_image;
+verify_repacked_boot;
+flash_sweet_pair || abort "Boot and DTBO installation failed.";

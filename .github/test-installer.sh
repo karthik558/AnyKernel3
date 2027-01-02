@@ -114,4 +114,59 @@ for fault in kernel dtb ramdisk unpack; do
   rm -rf verify-boot
 done
 unset fault
+
+# Exercise the paired write path with regular files and simulated flags.
+block=boot-device
+dtbo_block=dtbo-device
+blockdev() {
+  echo "$*" >>flags
+  case "$1" in
+    --getro) echo 1;;
+    --setrw) [ "$fault:$2" != "readonly:$dtbo_block" ];;
+    --setro) return 0;;
+    *) return 1;;
+  esac
+}
+sync() { [ "$fault" != sync ]; }
+fsync() {
+  echo "$1" >>writes
+  if [ "$fault" = "$1" ] && [ ! -f injected ]; then
+    touch injected
+    printf broken >"$1"
+    return 1
+  fi
+  return 0
+}
+printf 'old boot' >boot.img
+printf 'old dtbo' >old-overlay
+printf 'new boot' >boot-new.img
+printf 'new dtbo' >dtbo.img
+reset_pair() {
+  rm -f injected
+  : >writes
+  : >flags
+  cp boot.img "$block"
+  cp old-overlay "$dtbo_block"
+}
+for fault in readonly boot-device dtbo-device sync; do
+  reset_pair
+  reject flash_sweet_pair
+  cmp boot.img "$block"
+  cmp old-overlay "$dtbo_block"
+  [ "$(grep -c '^--setro ' flags)" = 2 ]
+  case "$fault" in
+    readonly) [ ! -s writes ];;
+    boot-device) [ "$(wc -l <writes)" = 2 ];;
+    *) [ "$(wc -l <writes)" = 4 ];;
+  esac
+done
+unset fault
+reset_pair
+( dtbo_block=$block; reject flash_sweet_pair )
+[ ! -s writes ]
+flash_sweet_pair
+cmp boot-new.img "$block"
+cmp dtbo.img "$dtbo_block"
+[ "$(wc -l <writes)" = 2 ]
+[ "$(grep -c '^--setro ' flags)" = 2 ]
 echo "Installer checks passed"

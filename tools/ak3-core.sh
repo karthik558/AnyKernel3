@@ -479,7 +479,6 @@ verify_repacked_boot() {
 # flash_boot (build, sign and write image only)
 flash_boot() {
   repack_boot_image;
-  if [ "$verify_boot" = 1 ]; then verify_repacked_boot; fi;
   ui_print "Writing ${block##*/}";
   blockdev --setrw $block 2>/dev/null;
   if [ -f "$bin/flash_erase" -a -f "$bin/nandwrite" ]; then
@@ -517,6 +516,66 @@ write_image() {
   fsync "$2" || return 1;
   (set -o pipefail; padded_image "$1" "$padding" | cmp -s - "$2");
 }
+
+# Sweet has two fixed-size partitions. Keep the split_boot dump and an
+# exact DTBO backup until both writes have been read back successfully.
+finish_sweet_flash() {
+  local result=$1 failed=;
+  trap - EXIT;
+  trap '' HUP INT TERM;
+  if [ "$result" != 0 ] && [ "$boot_started" ]; then
+    ui_print "Write failed. Restoring original images...";
+    if [ "$dtbo_started" ]; then
+      write_image dtbo-original.img "$dtbo_block" dtbo-original.img || failed=1;
+    fi;
+    write_image boot.img "$block" boot.img || failed=1;
+    if [ "$failed" ]; then
+      ui_print "Restore failed. Stay in recovery." "Original images in $home";
+    else
+      ui_print "Original images restored and verified.";
+    fi;
+  fi;
+  if [ "$dtbo_ro" = 1 ]; then
+    blockdev --setro "$dtbo_block" || result=1;
+  fi;
+  if [ "$boot_ro" = 1 ]; then
+    blockdev --setro "$block" || result=1;
+  fi;
+  exit "$result";
+}
+
+flash_sweet_pair() (
+  local boot_ro dtbo_ro boot_started= dtbo_started=;
+  [ ! "$block" -ef "$dtbo_block" ] || abort "Boot and DTBO must be separate.";
+  case "$dtbo_block" in
+    /dev/block/mapper/*) abort "Expected a physical Sweet DTBO partition.";;
+  esac;
+  check_image_size boot-new.img boot.img;
+  check_image_size dtbo.img "$dtbo_block";
+  cmp -s boot.img "$block" || abort "Cannot verify the original boot image.";
+  dd if="$dtbo_block" of=dtbo-original.img bs=1048576 &&
+    cmp -s dtbo-original.img "$dtbo_block" || abort "Cannot back up DTBO.";
+
+  boot_ro=$(blockdev --getro "$block") && dtbo_ro=$(blockdev --getro "$dtbo_block") ||
+    abort "Cannot read partition flags.";
+  case "$boot_ro:$dtbo_ro" in
+    [01]:[01]) ;;
+    *) abort "Invalid partition flags.";;
+  esac;
+  trap 'finish_sweet_flash $?' EXIT;
+  trap 'exit 1' HUP INT TERM;
+  blockdev --setrw "$block" && blockdev --setrw "$dtbo_block" &&
+    [ -w "$block" ] && [ -w "$dtbo_block" ] || abort "Partitions are not writable.";
+
+  ui_print "Writing and verifying ${block##*/}";
+  boot_started=1;
+  write_image boot-new.img "$block" boot.img || abort "Boot write or verification failed.";
+  ui_print " " "[4/4] Device tree overlay" "Writing and verifying ${dtbo_block##*/}";
+  dtbo_started=1;
+  write_image dtbo.img "$dtbo_block" dtbo-original.img || abort "DTBO write or verification failed.";
+  sync || abort "Could not sync partition writes.";
+  exit 0;
+)
 
 find_image_block() {
   local path file;

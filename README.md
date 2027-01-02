@@ -32,8 +32,16 @@ To rebuild the helper, run `./rebuild.sh` from `.github/xz2gz` with
 musl-gcc on ARM64 Linux. The helper is built separately from the kernel.
 
 A source checkout alone is incomplete. The installer checks the device,
-Android release, payloads and DTBO capacity before writing boot. Boot and DTBO
-are written separately. If the second write fails, boot may already have changed.
+Android release, payloads and repacked boot image before writing. Sweet
+requires separate physical boot and DTBO partitions. Recovery also needs
+temporary space for a verification unpack and a full DTBO backup.
+
+Both originals are checked before writing. Each write is flushed and read
+back, including padding. On a detected failure the installer tries to restore
+and verify every partition it started writing. If restoration fails, stay
+in recovery and use the original images in the installer working directory
+before rebooting or retrying. These temporary backups do not survive a reboot.
+Power loss or a forced stop can still leave a partial installation.
 
 Run `busybox ash .github/test-installer.sh` from the repository root to check
 compatibility handling, tree image headers, padding and write failures using
