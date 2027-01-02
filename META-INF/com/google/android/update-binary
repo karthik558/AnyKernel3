@@ -320,13 +320,21 @@ int2ver() {
 }
 do_versioncheck() {
   [ "$(file_getprop anykernel.sh supported.versions)" ] || return 1;
-  local android_ver hi_ver lo_ver parsed_ver supported supported_ver;
+  local android_ver hi_ver lo_ver parsed_ver propfile supported supported_ver;
   supported_ver=$(file_getprop anykernel.sh supported.versions | tr -d '[:space:]');
-  android_ver=$(file_getprop /system/build.prop ro.build.version.release);
+  # Read the installed ROM, never the recovery's own Android release.
+  for propfile in /system/build.prop /system_root/system/build.prop /system/system/build.prop; do
+    [ -r "$propfile" ] || continue;
+    android_ver=$(file_getprop "$propfile" 'ro[.]build[.]version[.]release');
+    [ "$android_ver" ] && break;
+  done;
   echo "$android_ver" | grep -Eq '^[0-9]+([.][0-9]+){0,2}$' ||
     abort "Cannot read a valid Android release.";
   parsed_ver=$(int2ver "$android_ver");
-  if echo $supported_ver | grep -q '-'; then
+  if echo "$supported_ver" | grep -Eq '^[1-9][0-9]*[+]$'; then
+    # A minimum major version accepts future releases and point updates.
+    [ "${android_ver%%.*}" -ge "${supported_ver%+}" ] && supported=1;
+  elif echo $supported_ver | grep -q '-'; then
     lo_ver=$(int2ver "$(echo $supported_ver | cut -d- -f1)");
     hi_ver=$(int2ver "$(echo $supported_ver | cut -d- -f2)");
     if echo -e "$hi_ver\n$lo_ver\n$parsed_ver" | sort -t. -k1,1n -k2,2n -k3,3n | grep -nFx "$parsed_ver" | grep -q '^2:'; then

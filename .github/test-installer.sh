@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 cp anykernel.sh "$work/"
 sed -n '/^ui_print() {/,/^find_slot() {/p; /^do_devicecheck() {/,/^do_levelcheck() {/p' \
   META-INF/com/google/android/update-binary |
-  sed '/^find_slot()/d; /^do_levelcheck()/d; s|/system/build.prop|build.prop|' > "$work/checks"
+  sed '/^find_slot()/d; /^do_levelcheck()/d; s| /system| ./system|g' > "$work/checks"
 sed '/^setup_ak;$/d' tools/ak3-core.sh > "$work/core"
 sed -n '/^check_tree_image() {/,/^}/p' anykernel.sh > "$work/trees"
 cd "$work"
@@ -28,14 +28,32 @@ getprop() { echo "$device_id"; }
 for device_id in sweet sweetin; do do_devicecheck; done
 device_id=other
 reject do_devicecheck
-for version in 16 16.0 16.1 17 17.0.0; do
-  echo "ro.build.version.release=$version" >build.prop
+mkdir -p system/system system_root/system
+reject do_versioncheck
+for propfile in system_root/system/build.prop system/system/build.prop; do
+  echo "ro.build.version.release=18" >"$propfile"
+  do_versioncheck
+  rm "$propfile"
+done
+for version in 16 16.0 16.1 17 17.0.0 17.0.1 18 19.2 20.1.2; do
+  echo "ro.build.version.release=$version" >system/build.prop
   do_versioncheck
 done
-for version in 15 18 17.0.1 116 '16x0' ''; do
-  echo "ro.build.version.release=$version" >build.prop
+for version in 15 15.9 0 '16x0' '18-beta' '18.0.1.2' ''; do
+  echo "ro.build.version.release=$version" >system/build.prop
   reject do_versioncheck
 done
+
+# Closed ranges and explicit lists remain available to AK3 callers.
+sed -i 's/^supported.versions=.*/supported.versions=16 - 17/' anykernel.sh
+echo "ro.build.version.release=17" >system/build.prop
+do_versioncheck
+echo "ro.build.version.release=18" >system/build.prop
+reject do_versioncheck
+sed -i 's/^supported.versions=.*/supported.versions=16, 18/' anykernel.sh
+do_versioncheck
+echo "ro.build.version.release=17" >system/build.prop
+reject do_versioncheck
 
 printf '\327\267\253\036\000\000\000\040' >overlay
 head -c 24 /dev/zero >>overlay
