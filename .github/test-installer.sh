@@ -7,7 +7,9 @@ trap 'rm -rf "$work"' EXIT
 cp anykernel.sh "$work/"
 sed -n '/^ui_print() {/,/^find_slot() {/p; /^do_devicecheck() {/,/^do_levelcheck() {/p' \
   META-INF/com/google/android/update-binary |
-  sed '/^find_slot()/d; /^do_levelcheck()/d; s| /system| ./system|g' > "$work/checks"
+  sed '/^find_slot()/d; /^do_levelcheck()/d; s| /system| ./system|g;
+       s| /mnt/system| ./mnt/system|g; s| /proc/mounts| mounts|g;
+       s| /dev/block/| ./dev/block/|g; s| /tmp/ak3-| ./ak3-|g; s/\[ -b /[ -f /' > "$work/checks"
 sed '/^setup_ak;$/d' tools/ak3-core.sh > "$work/core"
 sed -n '/^check_tree_image() {/,/^}/p' anykernel.sh > "$work/trees"
 cd "$work"
@@ -43,6 +45,55 @@ for version in 13 13.0 13.9.9 0 '16x0' '18-beta' '18.0.1.2' ''; do
   echo "ro.build.version.release=$version" >system/build.prop
   reject do_versioncheck
 done
+
+# Simulate the sideload mount namespace with regular files only.
+(
+  AK_SIDELOAD=1
+  mkdir -p dev/block/mapper mnt/system
+  find_slot() { echo "$expected_slot"; }
+  mount() {
+    echo "$*" >>calls
+    [ "$2:$4" = "$fs:$opts" ] || return 1
+    [ "$5" = "./dev/block/mapper/system$expected_slot" ] || return 1
+    cp rom.prop "$6/build.prop"
+  }
+  umount() {
+    echo "umount $1" >>calls
+    [ "$fault" != unmount ] || return 1
+    rm "$1/build.prop"
+  }
+  echo "ro.build.version.release=17" >mnt/system/build.prop
+  echo "dm-1 ./mnt/system erofs ro 0 0" >mounts
+  do_versioncheck
+  [ ! -e calls ]
+  echo "tmpfs ./system tmpfs rw 0 0" >mounts
+  echo "ro.build.version.release=17" >system/build.prop
+  reject do_versioncheck
+  for expected_slot in '' _a _b; do
+    touch "dev/block/mapper/system$expected_slot"
+    for fs in ext4 erofs; do
+      opts=ro
+      [ "$fs" != ext4 ] || opts=ro,noload
+      echo "ro.build.version.release=14" >rom.prop
+      : >calls
+      do_versioncheck
+      grep -q '^umount ' calls
+      echo "ro.build.version.release=13" >rom.prop
+      reject do_versioncheck
+      : >rom.prop
+      reject do_versioncheck
+    done
+  done
+  echo "ro.build.version.release=16" >rom.prop
+  fs=unknown
+  reject do_versioncheck
+  fs=erofs
+  fault=unmount
+  reject do_versioncheck
+  fault=
+  expected_slot=invalid
+  reject do_versioncheck
+)
 
 # Closed ranges and explicit lists remain available to AK3 callers.
 sed -i 's/^supported.versions=.*/supported.versions=16 - 17/' anykernel.sh

@@ -47,6 +47,18 @@ in recovery and use the original images in the installer working directory
 before rebooting or retrying. These temporary backups do not survive a reboot.
 Power loss or a forced stop can still leave a partial installation.
 
+For ADB sideload from LineageOS or AOSP recovery, the Sweet installer
+checks an existing system mount or temporarily mounts the system block
+device read-only. It leaves recovery's APEX runtime and other mounts
+alone. If the system partition is unavailable, use recovery's Mount
+system option if provided and verify the installed ROM before retrying.
+
+On failure, save the on-screen error and recovery log before rebooting.
+If recovery provides an ADB shell after sideload, use
+`adb pull /tmp/recovery.log`. Look for the last `[RyZeN]` messages.
+The log can contain private device information, so review it before
+sharing. Some recoveries only expose logs through their own menus.
+
 Before releasing installer changes, run `busybox ash .github/test-installer.sh`
 from the repository root. It checks device and Android compatibility, image
 headers, kernel compression, write verification and rollback using temporary

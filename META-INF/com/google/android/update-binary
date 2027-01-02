@@ -193,6 +193,12 @@ umount_all() {
 }
 setup_env() {
   $BOOTMODE && return 1;
+  # Sweet sideload uses static tools. Keep recovery's mounts, APEX
+  # runtime and linker environment intact while its shell is running.
+  if [ "$AK_SIDELOAD" = 1 ]; then
+    setup_getprop;
+    return 0;
+  fi;
   AK_ENV_STARTED=1;
   mount -o bind /dev/urandom /dev/random;
   if [ -L /etc ]; then
@@ -206,6 +212,9 @@ setup_env() {
   OLD_LD_PRE=$LD_PRELOAD;
   OLD_LD_CFG=$LD_CONFIG_FILE;
   unset LD_LIBRARY_PATH LD_PRELOAD LD_CONFIG_FILE;
+  setup_getprop;
+}
+setup_getprop() {
   if [ ! "$(getprop 2>/dev/null)" ]; then
     getprop() {
       local propdir propfile propval;
@@ -322,16 +331,64 @@ int2ver() {
     echo "$1";
   fi;
 }
+read_release() {
+  local propfile release;
+  for propfile in "$@"; do
+    [ -r "$propfile" ] || continue;
+    release=$(file_getprop "$propfile" 'ro[.]build[.]version[.]release');
+    if [ "$release" ]; then
+      echo "[RyZeN] Reading Android release from $propfile" >&2;
+      echo "$release";
+      return 0;
+    fi;
+  done;
+  return 1;
+}
+sideload_release() {
+  local root slot block dir release;
+  # Only trust mounted system files, not build.prop in the recovery ramdisk.
+  for root in /system_root /mnt/system /system; do
+    grep -Eq "^[^ ]* $root (ext4|erofs) " /proc/mounts || continue;
+    read_release "$root/system/build.prop" "$root/build.prop" && return 0;
+  done;
+
+  slot=$(find_slot) || slot="";
+  case "$slot" in ""|_a|_b) ;; *) return 1;; esac;
+  for block in /dev/block/mapper/system$slot /dev/block/by-name/system$slot \
+      /dev/block/bootdevice/by-name/system$slot; do
+    [ -b "$block" ] || continue;
+    dir=$(mktemp -d /tmp/ak3-system.XXXXXX) || return 1;
+    echo "[RyZeN] Reading $block read-only at $dir" >&2;
+    if mount -t ext4 -o ro,noload "$block" "$dir" >&2 ||
+       mount -t erofs -o ro "$block" "$dir" >&2; then
+      release=$(read_release "$dir/system/build.prop" "$dir/build.prop") || release="";
+      if ! umount "$dir" >&2; then
+        echo "[RyZeN] Cannot unmount $dir" >&2;
+        return 1;
+      fi;
+      rmdir "$dir";
+      [ "$release" ] || return 1;
+      echo "$release";
+      return 0;
+    fi;
+    rmdir "$dir";
+  done;
+  echo "[RyZeN] No accessible system partition for slot ${slot:-none}" >&2;
+  return 1;
+}
 do_versioncheck() {
   [ "$(file_getprop anykernel.sh supported.versions)" ] || return 1;
-  local android_ver hi_ver lo_ver parsed_ver propfile supported supported_ver;
+  local android_ver hi_ver lo_ver parsed_ver supported supported_ver;
   supported_ver=$(file_getprop anykernel.sh supported.versions | tr -d '[:space:]');
-  # Read the installed ROM, never the recovery's own Android release.
-  for propfile in /system/build.prop /system_root/system/build.prop /system/system/build.prop; do
-    [ -r "$propfile" ] || continue;
-    android_ver=$(file_getprop "$propfile" 'ro[.]build[.]version[.]release');
-    [ "$android_ver" ] && break;
-  done;
+  if [ "$AK_SIDELOAD" = 1 ]; then
+    ui_print "Checking installed Android version...";
+    android_ver=$(sideload_release) ||
+      abort "Cannot verify installed system. Check recovery mount errors.";
+  else
+    android_ver=$(read_release /system/build.prop /system_root/system/build.prop \
+        /system/system/build.prop) ||
+      abort "Cannot read the installed Android release.";
+  fi;
   echo "$android_ver" | grep -Eq '^[0-9]+([.][0-9]+){0,2}$' ||
     abort "Cannot read a valid Android release.";
   parsed_ver=$(int2ver "$android_ver");
@@ -578,6 +635,16 @@ AK_STAGE="recovery setup";
 ui_print "Preparing recovery...";
 echo "[RyZeN] API=$1 arch=$(uname -m) package=${ZIPFILE##*/}" >&2;
 df -k "$AKHOME" >&2;
+unset AK_SIDELOAD;
+case "$ZIPFILE" in
+  /sideload/*)
+    if ! $BOOTMODE && [ ! -d /twres ] && [ -z "$POSTINSTALL" ] &&
+       [ "$(file_getprop anykernel.sh do.modules)" = 0 ]; then
+      AK_SIDELOAD=1;
+      echo "[RyZeN] Using read-only sideload checks" >&2;
+    fi;
+  ;;
+esac;
 setup_env;
 
 AK_STAGE="device check";
