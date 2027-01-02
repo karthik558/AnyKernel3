@@ -16,6 +16,7 @@ split_img=$home/split_img;
 # ui_print "<text>" [...]
 ui_print() {
   until [ ! "$1" ]; do
+    [ "$1" = " " ] || printf '[RyZeN] %s\n' "$1" >&2;
     printf 'ui_print %s\nui_print\n' "$1" >> /proc/self/fd/$OUTFD;
     shift;
   done;

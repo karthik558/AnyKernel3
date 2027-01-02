@@ -19,6 +19,7 @@ $BOOTMODE || DIR=$(dirname "$ZIPFILE");
 
 ui_print() {
   until [ ! "$1" ]; do
+    [ "$1" = " " ] || printf '[RyZeN] %s\n' "$1" >&2;
     printf 'ui_print %s\nui_print\n' "$1" >> /proc/self/fd/$OUTFD;
     shift;
   done;
@@ -192,6 +193,7 @@ umount_all() {
 }
 setup_env() {
   $BOOTMODE && return 1;
+  AK_ENV_STARTED=1;
   mount -o bind /dev/urandom /dev/random;
   if [ -L /etc ]; then
     setup_mountpoint /etc;
@@ -225,7 +227,8 @@ setup_env() {
   fi;
 }
 restore_env() {
-  $BOOTMODE && return 1;
+  [ "$AK_ENV_STARTED" = 1 ] || return 0;
+  unset AK_ENV_STARTED;
   local dir;
   unset -f getprop;
   [ "$OLD_LD_PATH" ] && export LD_LIBRARY_PATH=$OLD_LD_PATH;
@@ -280,7 +283,8 @@ cleanup() {
   rm -rf $AKHOME;
 }
 abort() {
-  ui_print "$@";
+  trap - 0;
+  ui_print "$@" "See /tmp/recovery.log before rebooting.";
   debugging;
   restore_env;
   if [ ! -f anykernel.sh -o "$(file_getprop anykernel.sh do.cleanuponabort 2>/dev/null)" == 1 ]; then
@@ -531,15 +535,23 @@ do_modules() {
   cd $AKHOME;
 }
 
+# Keep setup failures visible even if the recovery shell exits before abort.
+report_exit() {
+  trap - 0;
+  ui_print "Installer stopped during $AK_STAGE (status $1)." "See /tmp/recovery.log before rebooting.";
+}
+AK_STAGE="ZIP extraction";
+unset AK_ENV_STARTED;
+trap 'report_exit $?' 0;
 show_progress 1.0 25;
 ui_print " ";
 cleanup;
-mkdir -p $AKHOME/bin;
-cd $AKHOME;
+mkdir -p "$AKHOME/bin" && cd "$AKHOME" || abort "Cannot prepare installer workspace.";
 unzip -oq "$ZIPFILE";
 if [ $? != 0 -o ! "$(ls tools)" ]; then
-  abort "Unzip failed. Aborting...";
+  abort "Cannot extract ZIP. Check the file and recovery space.";
 fi;
+AK_STAGE="BusyBox setup";
 setup_bb;
 if [ $? != 0 -o -z "$(ls bin)" ]; then
   abort "Busybox setup failed. Aborting...";
@@ -562,9 +574,15 @@ ui_print "Powered by AnyKernel3 (osm0sis)";
 grep -oE 'AK_BASE.*' META-INF/com/google/android/updater-script >&2;
 ui_print " ";
 
+AK_STAGE="recovery setup";
+ui_print "Preparing recovery...";
+echo "[RyZeN] API=$1 arch=$(uname -m) package=${ZIPFILE##*/}" >&2;
+df -k "$AKHOME" >&2;
 setup_env;
 
+AK_STAGE="device check";
 do_devicecheck;
+AK_STAGE="Android version check";
 do_versioncheck;
 do_levelcheck;
 do_vendorlevelcheck;
@@ -572,11 +590,10 @@ do_vendorlevelcheck;
 # hack to maintain support for anykernel.sh files that weren't updated correctly along with the AK core
 CORE=$(grep -oE 'ak.*core.sh' anykernel.sh);
 [ -f tools/$CORE ] || ln -s $AKHOME/tools/ak*-core.sh $AKHOME/tools/$CORE;
-ash anykernel.sh;
-if [ $? != 0 ]; then
-  abort "Installation failed. Check the log.";
-fi;
+AK_STAGE="kernel installation";
+ash anykernel.sh || abort "Kernel installer exited with status $?.";
 
+AK_STAGE="cleanup";
 do_modules;
 
 debugging;
@@ -586,6 +603,7 @@ if [ "$(file_getprop anykernel.sh do.cleanup)" == 1 ]; then
   cleanup;
 fi;
 
+trap - 0;
 ui_print " " "RyZeN installed successfully." "Reboot to apply the new kernel.";
 export PATH="$OLD_PATH";
 unset OLD_PATH OUTFD ZIPFILE;
