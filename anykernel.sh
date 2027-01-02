@@ -24,6 +24,7 @@ is_slot_device=auto;
 ramdisk_compression=auto;
 patch_vbmeta_flag=auto;
 no_block_display=1;
+verify_boot=1;
 
 . tools/ak3-core.sh;
 

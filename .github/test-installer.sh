@@ -79,4 +79,27 @@ cmp original kernel
 cmp original kernel
 repack_kernel gzip
 gzip -dc kernel | cmp - original
+
+# A successful unpack must return the actual staged components.
+mkdir split_img
+cp kernel split_img/kernel
+printf tree >split_img/dtb
+cat >tools/magiskboot <<'END'
+#!/bin/sh
+[ "$1 $2" = "unpack -n" ] || exit 1
+cp ../split_img/kernel ../split_img/dtb .
+echo ramdisk >ramdisk.cpio
+case "$fault" in
+  kernel|dtb) echo bad >"$fault";;
+  ramdisk) : >ramdisk.cpio;;
+  unpack) exit 1;;
+esac
+END
+verify_repacked_boot
+export fault
+for fault in kernel dtb ramdisk unpack; do
+  reject verify_repacked_boot
+  rm -rf verify-boot
+done
+unset fault
 echo "Installer checks passed"

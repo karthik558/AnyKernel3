@@ -273,8 +273,8 @@ repack_kernel() {
   mv -f "$output" kernel || abort "Cannot stage compressed kernel.";
 }
 
-# flash_boot (build, sign and write image only)
-flash_boot() {
+# Build and sign without touching the partition.
+repack_boot_image() {
   local varlist i kernel ramdisk setting fdt cmdline comp part0 part1 nocompflag signfail pk8 cert avbtype;
 
   cd $split_img;
@@ -458,6 +458,28 @@ flash_boot() {
   mv -f boot-new-signed.img boot-new.img 2>/dev/null;
 
   check_image_size boot-new.img boot.img;
+}
+
+# Check the final image in isolation. Never let stale split files pass as
+# unpacked output. -n keeps the exact compressed bytes staged for repack.
+verify_repacked_boot() {
+  local dir="$home/verify-boot";
+  mkdir "$dir" || abort "Cannot create boot verification directory.";
+  (
+    cd "$dir" &&
+    "$bin/magiskboot" unpack -n "$home/boot-new.img" &&
+    [ -s ramdisk.cpio ] && [ -s dtb ] && [ -s kernel ] &&
+    cmp -s kernel "$split_img/kernel" &&
+    cmp -s dtb "$split_img/dtb" &&
+    gzip -t kernel
+  ) || abort "Repacked boot verification failed.";
+  rm -rf "$dir" || abort "Cannot release boot verification storage.";
+}
+
+# flash_boot (build, sign and write image only)
+flash_boot() {
+  repack_boot_image;
+  if [ "$verify_boot" = 1 ]; then verify_repacked_boot; fi;
   ui_print "Writing ${block##*/}";
   blockdev --setrw $block 2>/dev/null;
   if [ -f "$bin/flash_erase" -a -f "$bin/nandwrite" ]; then
